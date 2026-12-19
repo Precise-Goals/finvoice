@@ -209,3 +209,214 @@ export default function BalanceForecastChart() {
                 key={d}
                 type="button"
                 className={`fv-horizon-btn ${horizonDays === d ? "is-active" : ""}`}
+                onClick={() => setHorizonDays(d)}
+              >
+                {horizonDays === d && (
+                  <Motion.span
+                    layoutId="fv-horizon-pill"
+                    className="fv-horizon-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  />
+                )}
+                <span>{d}D</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="fv-slider-wrap">
+            <label htmlFor="fv-fc-adj" className="fv-mono-tag" style={{ color: "var(--ink-secondary)" }}>
+              Daily {dailyAdjustment >= 0 ? "+" : ""}
+              {formatINR(dailyAdjustment)}
+            </label>
+            <input
+              id="fv-fc-adj"
+              type="range"
+              min={-2000}
+              max={2000}
+              step={100}
+              value={dailyAdjustment}
+              onChange={(e) => setDailyAdjustment(Number(e.target.value))}
+            />
+            {dailyAdjustment !== 0 && (
+              <button
+                type="button"
+                className="fv-link-btn fv-mono-tag"
+                onClick={() => setDailyAdjustment(0)}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </Motion.div>
+      )}
+
+      <div style={{ width: "100%", height: "248px" }}>
+        <ResponsiveContainer width="100%" height="100%">
+          {mode === "history" ? (
+            <AreaChart
+              key="history-chart"
+              data={historyData}
+              margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
+            >
+              <defs>
+                <linearGradient id="fvHistoryFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#111113" stopOpacity={0.12} />
+                  <stop offset="100%" stopColor="#111113" stopOpacity={0.01} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.06)" />
+              <XAxis
+                dataKey="day"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: "#86868B", fontSize: 11 }}
+              />
+              <YAxis
+                domain={yDomain}
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: "#86868B", fontSize: 11 }}
+                tickFormatter={formatTick}
+              />
+              <Tooltip content={<ChartTooltip mode="history" />} />
+              <Area
+                type="monotone"
+                dataKey="balance"
+                stroke="#111113"
+                strokeWidth={2.25}
+                fill="url(#fvHistoryFill)"
+                activeDot={{ r: 5, strokeWidth: 2, stroke: "#FFFFFF", fill: "#111113" }}
+                animationDuration={500}
+                animationEasing="ease-out"
+              />
+            </AreaChart>
+          ) : (
+            <ComposedChart
+              key={`forecast-${horizonDays}`}
+              data={forecast.points}
+              margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
+            >
+              <defs>
+                <linearGradient id="fvBlueCone" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#0071E3" stopOpacity={0.18} />
+                  <stop offset="100%" stopColor="#0071E3" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,0.06)" />
+              <XAxis
+                dataKey="day"
+                axisLine={false}
+                tickLine={false}
+                minTickGap={24}
+                tick={{ fill: "#86868B", fontSize: 11 }}
+              />
+              <YAxis
+                domain={yDomain}
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: "#86868B", fontSize: 11 }}
+                tickFormatter={formatTick}
+              />
+              <Tooltip content={<ChartTooltip mode="forecast" />} />
+              <Area
+                type="monotone"
+                dataKey="bandRange"
+                stroke="none"
+                fill="url(#fvBlueCone)"
+                animationDuration={450}
+              />
+              <Line
+                type="monotone"
+                dataKey="p90"
+                stroke="#0071E3"
+                strokeOpacity={0.42}
+                strokeDasharray="4 4"
+                strokeWidth={1.25}
+                dot={false}
+                animationDuration={450}
+              />
+              <Line
+                type="monotone"
+                dataKey="p10"
+                stroke="#1D1D1F"
+                strokeOpacity={0.28}
+                strokeDasharray="4 4"
+                strokeWidth={1.25}
+                dot={false}
+                animationDuration={450}
+              />
+              <Line
+                type="monotone"
+                dataKey="p50"
+                stroke="#0071E3"
+                strokeWidth={2.5}
+                dot={false}
+                activeDot={{ r: 5, strokeWidth: 2, stroke: "#FFFFFF", fill: "#0071E3" }}
+                animationDuration={500}
+                animationEasing="ease-out"
+              />
+            </ComposedChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+
+      {mode === "forecast" && forecast.goalProjections.length > 0 && (
+        <div className="fv-goal-eta-row" aria-label="Projected goal completions">
+          {forecast.goalProjections.slice(0, 3).map((g) => (
+            <span key={g.id} className="fv-goal-eta-tag fv-mono-tag">
+              {g.title}:{" "}
+              {g.etaDays === 0
+                ? "Funded"
+                : g.etaDays
+                ? `${g.etaDays}D (${g.estimatedCompletionDate})`
+                : "Add inflow"}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="fv-telemetry-grid">
+        <div className="fv-telemetry-cell">
+          <div className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+            Projected {horizonDays}D
+          </div>
+          <div className="fv-fm-val">
+            <AnimatedNumber value={forecast.projectedEndBalance} format="inr" />
+          </div>
+        </div>
+        <div className="fv-telemetry-cell">
+          <div className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+            Safe daily
+          </div>
+          <div className="fv-fm-val">
+            <AnimatedNumber value={forecast.safeDailySpend} format="inr" />
+          </div>
+        </div>
+        <div className="fv-telemetry-cell">
+          <div className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+            Net velocity
+          </div>
+          <div className={`fv-fm-val fv-amount ${forecast.dailyNetVelocity >= 0 ? "is-inflow" : "is-outflow"}`}>
+            <AnimatedNumber
+              value={Math.abs(forecast.dailyNetVelocity)}
+              format="inr"
+              prefix={forecast.dailyNetVelocity >= 0 ? "+" : "-"}
+            />
+          </div>
+        </div>
+        <div className="fv-telemetry-cell">
+          <div className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+            Runway
+          </div>
+          <div className="fv-fm-val">
+            {forecast.runwayDays ? (
+              <AnimatedNumber value={forecast.runwayDays} format="integer" suffix=" days" />
+            ) : (
+              "Stable"
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
