@@ -20,3 +20,25 @@ export default function TopBar() {
 
         <div className="fv-topbar__actions">
           {user ? (
+            <button
+              type="button"
+              className="fv-profile-btn"
+              aria-label="Profile"
+              onClick={() => navigate("/profile")}
+            >
+              <img
+                src={`/${userProfile?.avatar || 1}.png`}
+                alt=""
+                className="fv-topbar__avatar"
+              />
+            </button>
+          ) : (
+            <Link to="/logup" className="fv-btn fv-btn--ink">
+              Sign in
+            </Link>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
