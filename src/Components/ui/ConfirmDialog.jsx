@@ -43,3 +43,47 @@ export default function ConfirmDialog({
     <div
       className="fv-overlay"
       role="presentation"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCancel?.();
+      }}
+    >
+      <div
+        className="fv-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="fv-confirm-title"
+        aria-describedby="fv-confirm-desc"
+      >
+        <h3 id="fv-confirm-title" className="fv-dialog__title">
+          {title}
+        </h3>
+        <p id="fv-confirm-desc" className="fv-dialog__body">
+          {description}
+        </p>
+        {preservedNote && (
+          <p className="fv-dialog__preserved">{preservedNote}</p>
+        )}
+        <div className="fv-dialog__actions">
+          <button
+            ref={cancelRef}
+            type="button"
+            className="fv-btn fv-btn--secondary"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className="fv-btn fv-btn--danger"
+            onClick={onConfirm}
+            aria-busy={busy ? "true" : undefined}
+            disabled={busy}
+          >
+            {busy ? "Working…" : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
