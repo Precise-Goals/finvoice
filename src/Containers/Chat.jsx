@@ -152,3 +152,156 @@ const Chat = () => {
         });
       } catch (err) {
         setErrorMsg("Advisor could not reply right now. Check your connection and try again.");
+        setErrorDetail(JSON.stringify({ message: err?.message, at: new Date().toISOString() }));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [input, user, loading, visibleMessages, financialData, userProfile, processTransaction, totalBalance, appendChatMessage]
+  );
+
+  const handleClearChat = async () => {
+    if (!user?.uid) return;
+    setClearing(true);
+    try {
+      const snap = await getDocs(collection(firestoreDb, "chats", user.uid, "threads"));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+      setLocalFallbackMsgs([]);
+    } finally {
+      setClearing(false);
+      setShowClearConfirm(false);
+    }
+  };
+
+  const handleMicDown = (e) => {
+    e.preventDefault();
+    startListening({
+      source: "chat",
+      onTranscript: async (spoken) => {
+        setInput(spoken);
+        await executeSend(spoken);
+      },
+    });
+  };
+
+  return (
+    <div className="fv-chat-minimal fv-enter">
+      <header className="fv-chat-min-head">
+        <h1 className="fv-chat-min-title">Advisor</h1>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+          <span className="fv-chat-bal">
+            <AnimatedNumber value={totalBalance} format="inr" />
+          </span>
+          {visibleMessages.length > 0 && (
+            <IconButton
+              icon={<FiTrash2 size={17} />}
+              label="Clear chat history"
+              variant="ghost"
+              onClick={() => setShowClearConfirm(true)}
+            />
+          )}
+        </div>
+      </header>
+
+      {errorMsg && (
+        <div className="fv-alert fv-alert--error" role="alert">
+          <p>{errorMsg}</p>
+          {errorDetail && (
+            <button
+              type="button"
+              className="fv-link-btn"
+              onClick={() => navigator.clipboard?.writeText(errorDetail).catch(() => {})}
+            >
+              Copy error details
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="fv-chat-stream" aria-live="polite">
+        {visibleMessages.length === 0 ? (
+          <div className="fv-chat-empty">
+            <span className="fv-chat-empty__icon" aria-hidden="true">
+              <FiMessageSquare size={22} />
+            </span>
+            <h2>Ask or log anything</h2>
+            <p>Ask about your spending or type an entry to update your balance.</p>
+          </div>
+        ) : (
+          visibleMessages.map((msg, idx) => (
+            <article
+              key={msg.id || idx}
+              className={`fv-bubble fv-stagger ${
+                msg.sender === "user" ? "fv-bubble--user" : "fv-bubble--bot"
+              }`}
+              style={{ "--i": Math.min(idx % 6, 4) }}
+            >
+              {msg.sender === "user" ? (
+                <p>{msg.text}</p>
+              ) : (
+                <ReactMarkdown>{msg.text}</ReactMarkdown>
+              )}
+            </article>
+          ))
+        )}
+        {loading && (
+          <div className="fv-inline-status" style={{ paddingLeft: "4px" }}>
+            <span className="fv-spinner" aria-hidden="true" />
+            <span>Thinking…</span>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <form
+        className="fv-chat-composer-bar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          executeSend();
+        }}
+      >
+        <label htmlFor="chat-input" className="fv-sr-only">
+          Message Advisor
+        </label>
+        <input
+          id="chat-input"
+          type="text"
+          className="fv-chat-pill-input"
+          placeholder={
+            isListening
+              ? interimTranscript || "Listening… release to send"
+              : "Ask Advisor or log an entry…"
+          }
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <button
+          type="button"
+          className={`fv-chat-mic ${isListening ? "is-listening" : ""}`}
+          aria-label={isListening ? "Release to send" : "Hold to speak"}
+          aria-pressed={isListening}
+          onPointerDown={handleMicDown}
+          onPointerUp={stopListening}
+          onPointerCancel={stopListening}
+        >
+          <FiMic size={17} aria-hidden="true" />
+        </button>
+        <button type="submit" className="fv-chat-send" aria-label="Send message">
+          <FiSend size={16} aria-hidden="true" />
+        </button>
+      </form>
+
+      <ConfirmDialog
+        open={showClearConfirm}
+        title="Clear Advisor chat history?"
+        description="This deletes your saved conversation messages. Your balance, transactions, and goals stay intact."
+        confirmLabel="Clear chat"
+        busy={clearing}
+        onConfirm={handleClearChat}
+        onCancel={() => setShowClearConfirm(false)}
+      />
+    </div>
+  );
+};
+
+export default Chat;
