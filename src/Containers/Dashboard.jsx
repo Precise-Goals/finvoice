@@ -1,412 +1,325 @@
-import React, { useState } from "react";
-import LineChart from "../Components/LineChart";
+import React, { useMemo, useState } from "react";
+import { m as Motion } from "framer-motion";
+import {
+  FiCreditCard,
+  FiTrendingDown,
+  FiList,
+  FiPlus,
+  FiRotateCcw,
+  FiMic,
+} from "react-icons/fi";
+import BalanceForecastChart from "../Components/LineChart";
 import PieChar from "../Components/PieChar";
-import OnboardingModal from "../Components/OnboardingModal";
+import PasswordResetDialog from "../Components/ui/PasswordResetDialog";
+import EmptyState from "../Components/ui/EmptyState";
+import CategoryIcon from "../Components/ui/CategoryIcon";
+import AnimatedNumber from "../Components/ui/AnimatedNumber";
+import MagneticButton from "../Components/ui/MagneticButton";
+import { LedgerFlowAccent } from "../Components/ui/EditorialVectors";
+import { DashboardSkeleton } from "../Components/ui/Skeleton";
 import { useFinancialData } from "../context/FinancialDataContext";
 import { formatINR } from "../services/ragService";
 
 const Dashboard = () => {
-  const financialData = useFinancialData();
   const {
+    loading,
     totalBalance,
     categoryTotals,
-    recentTransactions,
+    transactions,
+    totalIncomeAmount,
     totalSavingsAmount,
     totalExpensesAmount,
     totalSpendingsAmount,
     totalSpendings,
     resetFinancialData,
     userProfile,
-    isOnboardingOpen,
-    setIsOnboardingOpen,
-  } = financialData;
+    openIntakeSheet,
+  } = useFinancialData();
 
-  const [showResetModal, setShowResetModal] = useState(false);
-  const [resetFeedback, setResetFeedback] = useState("");
-  const [isResetting, setIsResetting] = useState(false);
+  const [showResetDialog, setShowResetDialog] = useState(false);
+  const [resetNotice, setResetNotice] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterType, setFilterType] = useState("all");
 
-  const currentMonth = new Date().toLocaleString("default", { month: "long" });
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (filterType !== "all" && tx.type !== filterType) return false;
+      if (!q) return true;
+      const hay = `${tx.description || ""} ${tx.merchant || ""} ${tx.category || ""} ${tx.type || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [transactions, searchQuery, filterType]);
 
-  const handleConfirmReset = async () => {
-    setIsResetting(true);
+  const handleVerifiedReset = async () => {
     const ok = await resetFinancialData();
-    setIsResetting(false);
-    setShowResetModal(false);
     if (ok) {
-      setResetFeedback("Progress & balance reset to ₹0! Live chart updated.");
-      setTimeout(() => setResetFeedback(""), 4000);
+      setShowResetDialog(false);
+      setResetNotice("Dashboard progress reset to ₹0. Profile details preserved.");
+      setTimeout(() => setResetNotice(""), 4500);
     }
+    return ok;
   };
 
-  // Expenses formatted for PieChart
-  const pieExpenses = Object.entries(categoryTotals).map(([cat, val]) => ({
-    name: cat,
-    category: cat,
-    value: val,
-  }));
+  if (loading) return <DashboardSkeleton />;
 
   return (
-    <div className="conte" style={{ paddingBottom: "100px" }}>
-      {/* Onboarding Banner if not completed */}
-      {!userProfile?.onboardingCompleted && (
-        <div
-          style={{
-            background: "linear-gradient(135deg, #e0e7ff 0%, #ede9fe 100%)",
-            borderRadius: "16px",
-            padding: "14px 18px",
-            marginBottom: "16px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-            border: "1px solid #c7d2fe",
-            boxShadow: "0 4px 12px rgba(99, 102, 241, 0.1)",
-          }}
-        >
-          <div>
-            <div style={{ fontWeight: 700, color: "#3730a3", fontSize: "14px" }}>
-              ✨ Complete Your Profile & Starting Balance
-            </div>
-            <div style={{ color: "#4f46e5", fontSize: "12px", marginTop: "2px" }}>
-              Configure your baseline funds, avatar, and first savings goal.
-            </div>
-          </div>
+    <div className="fv-dash">
+      <Motion.div
+        className="fv-page-head"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div>
+          <span className="fv-mono-tag" style={{ color: "var(--system-blue)" }}>
+            Atomic Ledger
+          </span>
+          <h1 className="fv-page-title">Dashboard</h1>
+        </div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button
             type="button"
-            onClick={() => setIsOnboardingOpen(true)}
-            style={{
-              background: "#4f46e5",
-              color: "#fff",
-              border: "none",
-              padding: "8px 16px",
-              borderRadius: "12px",
-              fontWeight: 600,
-              fontSize: "12px",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-              boxShadow: "0 2px 8px rgba(79, 70, 229, 0.3)",
-            }}
+            className="fv-btn fv-btn--secondary"
+            onClick={() => setShowResetDialog(true)}
           >
-            Start Setup →
+            <FiRotateCcw size={15} aria-hidden="true" />
+            <span>Reset progress</span>
           </button>
-        </div>
-      )}
-
-      {/* Reset Feedback Notification */}
-      {resetFeedback && (
-        <div
-          style={{
-            backgroundColor: "#dcfce7",
-            color: "#15803d",
-            padding: "10px 16px",
-            borderRadius: "12px",
-            fontSize: "13px",
-            fontWeight: 600,
-            marginBottom: "16px",
-            border: "1px solid #86efac",
-            textAlign: "center",
-            boxShadow: "0 2px 8px rgba(22, 163, 74, 0.15)",
-          }}
-        >
-          ✓ {resetFeedback}
-        </div>
-      )}
-
-      {/* Main Balances */}
-      <div className="DashStart">
-        <div className="dashc">
-          <p>Total Balance</p>
-          <h1>{formatINR(totalBalance)}</h1>
-          <div style={{ fontSize: "12px", color: "#666", marginTop: "8px" }}>
-            Savings: {formatINR(totalSavingsAmount)} | Spent: {formatINR(totalSpendings)}
-          </div>
-        </div>
-        <div className="spending">
-          <p>Total Spendings</p>
-          <h1>{formatINR(totalSpendings)}</h1>
-          <div style={{ fontSize: "12px", color: "#666", marginTop: "8px" }}>
-            Categorized: {formatINR(totalExpensesAmount)} | General: {formatINR(totalSpendingsAmount)}
-          </div>
-        </div>
-      </div>
-
-      {/* Cash Flow Visuals (tracks live balance) */}
-      <div className="lineChar" style={{ position: "relative" }}>
-        <div className="ldiv"></div>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 8px 4px" }}>
-          <h5>{currentMonth} Balance Trend</h5>
-        </div>
-        <LineChart />
-      </div>
-
-      {/* Category Breakdown Pie Chart */}
-      <div className="Piechar">
-        <PieChar expenses={pieExpenses} categoryTotals={categoryTotals} />
-      </div>
-
-      {/* Category Breakdown Cards */}
-      <div
-        className="category-breakdown"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-          gap: "16px",
-          margin: "20px 0",
-          padding: "20px",
-          backgroundColor: "white",
-          borderRadius: "16px",
-          boxShadow: "0 4px 6px rgba(0, 0, 0, 0.05)",
-        }}
-      >
-        <h3 style={{ gridColumn: "1 / -1", margin: "0 0 16px 0", color: "#374151" }}>
-          Expense Categories
-        </h3>
-        {Object.entries(categoryTotals).map(([category, amount]) => (
-          <div
-            key={category}
-            style={{
-              textAlign: "center",
-              padding: "12px",
-              backgroundColor: "#f8fafc",
-              borderRadius: "8px",
-            }}
+          <MagneticButton
+            type="button"
+            className="fv-btn fv-btn--violet-pill"
+            onClick={() => openIntakeSheet("text")}
           >
-            <div
-              style={{
-                fontSize: "12px",
-                color: "#6b7280",
-                textTransform: "capitalize",
-              }}
-            >
-              {category}
-            </div>
-            <div style={{ fontSize: "16px", fontWeight: "600", color: "#1f2937" }}>
-              {formatINR(amount)}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Reset Progress Button */}
-      <div style={{ margin: "24px 20px", textAlign: "center" }}>
-        <button
-          type="button"
-          onClick={() => setShowResetModal(true)}
-          style={{
-            background: "#000000",
-            color: "white",
-            padding: "13px 28px",
-            borderRadius: "14px",
-            fontWeight: "700",
-            fontSize: "14px",
-            border: "none",
-            cursor: "pointer",
-            boxShadow: "0 4px 14px rgba(0, 0, 0, 0.25)",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            transition: "all 0.2s ease",
-          }}
-        >
-          <span>↺</span> Reset Progress & Balance
-        </button>
-        <div style={{ fontSize: "11px", color: "#9ca3af", marginTop: "6px" }}>
-          Resets balance to ₹0 and clears transactions (Profile preserved)
+            <FiPlus size={16} aria-hidden="true" />
+            <span>Log entry</span>
+          </MagneticButton>
         </div>
-      </div>
+      </Motion.div>
 
-      {/* Confirmation Modal for Reset Progress */}
-      {showResetModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.65)",
-            backdropFilter: "blur(6px)",
-            zIndex: 9998,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px",
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              padding: "24px",
-              maxWidth: "420px",
-              width: "100%",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.3)",
-              textAlign: "center",
-            }}
-          >
-            <div
-              style={{
-                width: "48px",
-                height: "48px",
-                borderRadius: "50%",
-                backgroundColor: "#fee2e2",
-                color: "#dc2626",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontSize: "24px",
-                margin: "0 auto 14px",
-              }}
-            >
-              ⚠️
-            </div>
-            <h3 style={{ margin: "0 0 8px 0", fontSize: "18px", color: "#111827", fontWeight: 700 }}>
-              Reset Balance & Progress?
-            </h3>
-            <p style={{ margin: "0 0 20px 0", fontSize: "13px", color: "#6b7280", lineHeight: 1.5 }}>
-              This will reset your <strong>Total Balance to ₹0</strong> and clear all transaction logs.
-              The balance chart will immediately reset to ₹0.
-              <br />
-              <span style={{ color: "#16a34a", fontWeight: 600, display: "inline-block", marginTop: "6px" }}>
-                ✓ Your profile details (Name, PAN, Aadhaar) will be preserved.
-              </span>
-            </p>
-            <div style={{ display: "flex", gap: "10px", justifyContent: "center" }}>
-              <button
-                type="button"
-                onClick={() => setShowResetModal(false)}
-                disabled={isResetting}
-                style={{
-                  flex: 1,
-                  padding: "10px 16px",
-                  borderRadius: "12px",
-                  border: "1.5px solid #d1d5db",
-                  background: "#fff",
-                  color: "#374151",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReset}
-                disabled={isResetting}
-                style={{
-                  flex: 1,
-                  padding: "10px 16px",
-                  borderRadius: "12px",
-                  border: "none",
-                  background: "#dc2626",
-                  color: "#fff",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: isResetting ? "not-allowed" : "pointer",
-                  boxShadow: "0 4px 12px rgba(220, 38, 38, 0.3)",
-                }}
-              >
-                {isResetting ? "Resetting..." : "Yes, Reset to ₹0"}
-              </button>
-            </div>
-          </div>
+      {resetNotice && (
+        <div className="fv-alert fv-alert--success" role="status" aria-live="polite">
+          {resetNotice}
         </div>
       )}
 
-      {/* Smooth Onboarding Modal */}
-      <OnboardingModal
-        isOpen={isOnboardingOpen}
-        onClose={() => setIsOnboardingOpen(false)}
-      />
+      <div className="fv-kpi-grid">
+        <Motion.div
+          className="fv-panel fv-apple-card-kpi fv-vault fv-kpi"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <span className="fv-mono-tag" style={{ color: "var(--ink-meta)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <FiCreditCard size={14} aria-hidden="true" />
+            Total balance
+          </span>
+          <span className="fv-kpi__value fv-display-num">
+            <AnimatedNumber value={totalBalance} format="inr" />
+          </span>
+          <span className="fv-kpi__meta">
+            In <AnimatedNumber value={totalIncomeAmount} format="inr" /> · Saved{" "}
+            <AnimatedNumber value={totalSavingsAmount} format="inr" />
+          </span>
+        </Motion.div>
 
-      {/* Recent Transactions */}
-      <div
-        className="recent-transactions"
-        style={{
-          margin: "20px 0",
-          padding: "20px",
-          backgroundColor: "white",
-          borderRadius: "16px",
-          boxShadow: "0 4px 6px rgba(0, 0, 0, 0.05)",
-        }}
+        <Motion.div
+          className="fv-ledger-box fv-kpi"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <span className="fv-mono-tag" style={{ color: "var(--ink-meta)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <FiTrendingDown size={14} aria-hidden="true" />
+            Total outflow
+          </span>
+          <span className="fv-kpi__value fv-display-num">
+            <AnimatedNumber value={totalSpendings} format="inr" />
+          </span>
+          <span className="fv-kpi__meta">
+            Categorized <AnimatedNumber value={totalExpensesAmount} format="inr" /> · General{" "}
+            <AnimatedNumber value={totalSpendingsAmount} format="inr" />
+          </span>
+        </Motion.div>
+
+        <Motion.div
+          className="fv-ledger-box fv-kpi"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <span className="fv-mono-tag" style={{ color: "var(--ink-meta)", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+            <FiList size={14} aria-hidden="true" />
+            Entries
+          </span>
+          <span className="fv-kpi__value fv-display-num">
+            <AnimatedNumber value={transactions.length} format="integer" />
+          </span>
+          <span className="fv-kpi__meta">
+            Synced atomically via Speak or Text
+          </span>
+        </Motion.div>
+      </div>
+
+      <LedgerFlowAccent />
+
+      <div className="fv-dash-grid">
+        <Motion.section
+          className="fv-panel fv-vault fv-card-pad"
+          aria-label="Balance and forecast chart"
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <BalanceForecastChart />
+        </Motion.section>
+
+        <Motion.section
+          className="fv-ledger-box fv-card-pad"
+          aria-label="Category mix"
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="fv-section-head">
+            <h2 className="fv-section-title">Category mix</h2>
+            <span className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+              7 buckets
+            </span>
+          </div>
+          <PieChar categoryTotals={categoryTotals} />
+        </Motion.section>
+      </div>
+
+      <Motion.section
+        aria-label="Expense categories"
+        initial={{ opacity: 0, y: 10 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       >
-        <h3 style={{ margin: "0 0 16px 0", color: "#374151" }}>Recent Transactions</h3>
-        {recentTransactions.length === 0 ? (
-          <p style={{ color: "#6b7280", textAlign: "center", padding: "20px" }}>
-            No transactions yet. Try speaking:
-            <br />
-            "Spent 450 rupees on dinner" or "दवाइयों के लिए 300 रुपये खर्च किए"
-          </p>
+        <div className="fv-section-head" style={{ marginBottom: "10px" }}>
+          <h2 className="fv-section-title">Expense matrix</h2>
+          <span className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+            Live reconciled
+          </span>
+        </div>
+        <div className="fv-cat-matrix">
+          {Object.entries(categoryTotals).map(([category, amount]) => (
+            <div key={category} className="fv-cat-cell">
+              <div className="fv-cat-tile__top">
+                <CategoryIcon category={category} size={15} />
+                <span className="fv-mono-tag" style={{ color: "var(--ink-secondary)" }}>
+                  {category}
+                </span>
+              </div>
+              <div className="fv-cat-tile__val">
+                <AnimatedNumber value={amount} format="inr" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </Motion.section>
+
+      <Motion.section
+        className="fv-ledger-box fv-card-pad"
+        aria-label="Recent transactions"
+        initial={{ opacity: 0, y: 10 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="fv-ledger-controls">
+          <div className="fv-search-group">
+            <label htmlFor="ledger-search">Search ledger</label>
+            <input
+              id="ledger-search"
+              type="search"
+              className="fv-input"
+              style={{ borderRadius: "var(--radius-ledger)" }}
+              placeholder="Dinner, salary, medical"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="fv-search-group" style={{ maxWidth: "200px" }}>
+            <label htmlFor="ledger-type">Filter by type</label>
+            <select
+              id="ledger-type"
+              className="fv-input"
+              style={{ borderRadius: "var(--radius-ledger)" }}
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+            >
+              <option value="all">All types</option>
+              <option value="income">Income</option>
+              <option value="savings">Savings</option>
+              <option value="expense">Expense</option>
+              <option value="spending">General spending</option>
+            </select>
+          </div>
+        </div>
+
+        {transactions.length === 0 ? (
+          <EmptyState
+            icon={<FiMic size={24} />}
+            title="No entries yet"
+            description="Hold the center mic orb below or type a sentence to save directly to your ledger."
+            actionLabel="Log entry"
+            onAction={() => openIntakeSheet("text")}
+          />
+        ) : filteredTransactions.length === 0 ? (
+          <EmptyState
+            title="No transactions match your filters"
+            description="Try broader search terms or clear active filters to view every record."
+            actionLabel="Clear all filters"
+            onAction={() => {
+              setSearchQuery("");
+              setFilterType("all");
+            }}
+          />
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {recentTransactions.map((transaction) => {
-              const isPositive =
-                transaction.type === "savings" ||
-                transaction.type === "income" ||
-                transaction.type === "earnings" ||
-                transaction.direction === "inflow";
-
+          <div className="fv-ledger-list">
+            {filteredTransactions.slice(0, 30).map((tx) => {
+              const isInflow =
+                tx.direction === "inflow" ||
+                tx.type === "income" ||
+                tx.type === "savings";
               return (
-                <div
-                  key={transaction.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "12px",
-                    backgroundColor: "#f8fafc",
-                    borderRadius: "8px",
-                    borderLeft: `4px solid ${
-                      isPositive
-                        ? "#10b981"
-                        : transaction.type === "spending"
-                        ? "#3b82f6"
-                        : "#ef4444"
-                    }`,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: "500", color: "#1f2937", fontSize: "14px" }}>
-                      {transaction.description}
+                <div key={tx.id} className="fv-ledger-row">
+                  <CategoryIcon
+                    category={isInflow ? "others" : tx.category || "others"}
+                    size={16}
+                  />
+                  <div className="fv-ledger-row__main">
+                    <div className="fv-ledger-row__title">
+                      {tx.merchant || tx.description || tx.type}
                     </div>
-                    <div style={{ fontSize: "12px", color: "#6b7280", marginTop: "4px" }}>
-                      <span
-                        style={{
-                          fontWeight: 600,
-                          color: isPositive ? "#059669" : "#6b7280",
-                          textTransform: "capitalize",
-                        }}
-                      >
-                        {transaction.type}
-                      </span>
-                      {transaction.category && ` • ${transaction.category}`}
-                      {transaction.languageDetected &&
-                        ` • ${transaction.languageDetected.toUpperCase()}`}
+                    <div className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+                      {tx.date || "Recent"} · {tx.type}
+                      {tx.category ? ` · ${tx.category}` : ""}
                     </div>
                   </div>
-                  <div
-                    style={{
-                      fontWeight: "700",
-                      color: isPositive ? "#10b981" : "#ef4444",
-                      fontSize: "16px",
-                    }}
-                  >
-                    {isPositive ? "+" : "-"}
-                    {formatINR(transaction.amount)}
-                  </div>
+                  <span className={`fv-amount ${isInflow ? "is-inflow" : "is-outflow"}`}>
+                    {isInflow ? "+" : "-"}
+                    {formatINR(tx.amount)}
+                  </span>
                 </div>
               );
             })}
           </div>
         )}
-      </div>
+      </Motion.section>
 
-      {/* CSS Spin Animation */}
-      <style>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-      `}</style>
+      <PasswordResetDialog
+        open={showResetDialog}
+        accountName={userProfile?.name || "your account"}
+        onVerifiedReset={handleVerifiedReset}
+        onCancel={() => setShowResetDialog(false)}
+      />
     </div>
   );
 };
