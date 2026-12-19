@@ -1,0 +1,21 @@
+{
+  "name": "finvoice-motion-2k",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "render": "remotion render FinVoiceShowcase2K out/FinVoice-Motion-2K.mp4 --codec=h264 --crf=18 --pixel-format=yuv420p"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "@remotion/google-fonts": "4.0.550",
+    "@remotion/media": "4.0.550",
+    "@remotion/transitions": "4.0.550",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}
