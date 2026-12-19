@@ -24,3 +24,28 @@ export const createVoiceMutex = () => {
         return { acquired: false, token: null, state, source };
       }
       activeId += 1;
+      state = "requesting_mic";
+      source = nextSource;
+      return { acquired: true, token: activeId, state, source };
+    },
+    transition: (token, nextState) => {
+      if (token !== activeId) return false;
+      if (!VOICE_STATES.includes(nextState)) return false;
+      state = nextState;
+      if (nextState === "idle") source = null;
+      return true;
+    },
+    release: (token) => {
+      if (token !== activeId) return false;
+      state = "idle";
+      source = null;
+      return true;
+    },
+    forceReset: () => {
+      activeId += 1;
+      state = "idle";
+      source = null;
+      return activeId;
+    },
+  };
+};
