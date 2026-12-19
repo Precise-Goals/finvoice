@@ -160,3 +160,164 @@ const Dashboard = () => {
 
       <LedgerFlowAccent />
 
+      <div className="fv-dash-grid">
+        <Motion.section
+          className="fv-panel fv-vault fv-card-pad"
+          aria-label="Balance and forecast chart"
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <BalanceForecastChart />
+        </Motion.section>
+
+        <Motion.section
+          className="fv-ledger-box fv-card-pad"
+          aria-label="Category mix"
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.4, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="fv-section-head">
+            <h2 className="fv-section-title">Category mix</h2>
+          </div>
+          <PieChar categoryTotals={categoryTotals} />
+        </Motion.section>
+      </div>
+
+      <Motion.section
+        aria-label="Expense categories"
+        initial={{ opacity: 0, y: 10 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="fv-section-head" style={{ marginBottom: "10px" }}>
+          <h2 className="fv-section-title">Expense categories</h2>
+        </div>
+        <div className="fv-cat-matrix">
+          {Object.entries(categoryTotals).map(([category, amount]) => (
+            <div key={category} className="fv-cat-cell">
+              <div className="fv-cat-tile__top">
+                <CategoryIcon category={category} size={15} />
+                <span className="fv-cat-tile__name">
+                  {category.charAt(0).toUpperCase() + category.slice(1)}
+                </span>
+              </div>
+              <div className="fv-cat-tile__val">
+                <AnimatedNumber value={amount} format="inr" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </Motion.section>
+
+      <Motion.section
+        className="fv-ledger-box fv-card-pad"
+        aria-label="Recent transactions"
+        initial={{ opacity: 0, y: 10 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <div className="fv-ledger-controls">
+          <div className="fv-search-group">
+            <label htmlFor="ledger-search">Search ledger</label>
+            <input
+              id="ledger-search"
+              type="search"
+              className="fv-input"
+              style={{ borderRadius: "var(--radius-ledger)" }}
+              placeholder="Dinner, salary, medical"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          <div className="fv-search-group" style={{ maxWidth: "200px" }}>
+            <label htmlFor="ledger-type">Filter by type</label>
+            <select
+              id="ledger-type"
+              className="fv-input"
+              style={{ borderRadius: "var(--radius-ledger)" }}
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+            >
+              <option value="all">All types</option>
+              <option value="income">Income</option>
+              <option value="savings">Savings</option>
+              <option value="expense">Expense</option>
+              <option value="spending">General spending</option>
+            </select>
+          </div>
+        </div>
+
+        {transactions.length === 0 ? (
+          <EmptyState
+            icon={<FiMic size={24} />}
+            title="No entries yet"
+            description="Hold the center mic orb below or type a sentence to save directly to your ledger."
+            actionLabel="Log entry"
+            onAction={() => openIntakeSheet("text")}
+          />
+        ) : filteredTransactions.length === 0 ? (
+          <EmptyState
+            title="No transactions match your filters"
+            description="Try broader search terms or clear active filters to view every record."
+            actionLabel="Clear all filters"
+            onAction={() => {
+              setSearchQuery("");
+              setFilterType("all");
+            }}
+          />
+        ) : (
+          <div className="fv-ledger-list">
+            {filteredTransactions.slice(0, 30).map((tx) => {
+              const isInflow =
+                tx.direction === "inflow" ||
+                tx.type === "income" ||
+                tx.type === "savings";
+              const rawType = String(tx.type || "expense");
+              const typeLabel = rawType.charAt(0).toUpperCase() + rawType.slice(1);
+              const catLabel = tx.category
+                ? tx.category.charAt(0).toUpperCase() + tx.category.slice(1)
+                : "";
+              return (
+                <div key={tx.id} className="fv-ledger-row">
+                  <CategoryIcon
+                    category={isInflow ? "others" : tx.category || "others"}
+                    size={16}
+                  />
+                  <div className="fv-ledger-row__main">
+                    <div className="fv-ledger-row__title">
+                      {tx.merchant || tx.description || typeLabel}
+                    </div>
+                    <div className="fv-ledger-row__meta">
+                      {tx.date || "Recent"} · {typeLabel}
+                      {catLabel ? ` · ${catLabel}` : ""}
+                    </div>
+                  </div>
+                  <span className={`fv-amount ${isInflow ? "is-inflow" : "is-outflow"}`}>
+                    {isInflow ? "+" : "-"}
+                    {formatINR(tx.amount)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Motion.section>
+
+      <PasswordResetDialog
+        open={showResetDialog}
+        accountName={userProfile?.name || "your account"}
+        onVerifiedReset={handleVerifiedReset}
+        onCancel={() => setShowResetDialog(false)}
+      />
+    </div>
+  );
+};
+
+export default Dashboard;
