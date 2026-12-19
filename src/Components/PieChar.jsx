@@ -47,3 +47,51 @@ export default function PieChar({ categoryTotals = {} }) {
   const total = data.reduce((sum, item) => sum + item.value, 0) || 1;
 
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div style={{ width: "100%", height: 200 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={data}
+              cx="50%"
+              cy="50%"
+              innerRadius={48}
+              outerRadius={78}
+              paddingAngle={2}
+              stroke="#ffffff"
+              strokeWidth={2}
+              dataKey="value"
+              isAnimationActive={!prefersReducedMotion}
+              animationDuration={620}
+              animationEasing="ease-out"
+            >
+              {data.map((entry, idx) => (
+                <Cell key={entry.name} fill={COLORS[idx % COLORS.length]} />
+              ))}
+            </Pie>
+            <Tooltip formatter={(val) => formatINR(val)} />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="fv-pie-legend">
+        {data.map((entry, idx) => {
+          const share = Math.round((entry.value / total) * 100);
+          return (
+            <div key={entry.name} className="fv-pie-legend__item">
+              <span
+                className="fv-pie-legend__dot"
+                style={{ background: COLORS[idx % COLORS.length] }}
+                aria-hidden="true"
+              />
+              <span className="fv-pie-legend__name">{entry.name}</span>
+              <span className="fv-pie-legend__pct">
+                <AnimatedNumber value={share} format="percent" />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
