@@ -129,3 +129,133 @@ const connectSingleModel = ({
     const onAbort = () => {
       clearTimeout(connectTimer);
       closed = true;
+      try {
+        ws.close();
+      } catch {
+        // ignore
+      }
+      finishReject(new Error("Voice session aborted."));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    ws.onopen = () => {
+      const setupPayload = {
+        setup: {
+          model: modelName.startsWith("models/") ? modelName : `models/${modelName}`,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            thinkingConfig: {
+              thinkingLevel: "MINIMAL",
+            },
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          systemInstruction: {
+            parts: [{ text: systemInstruction }],
+          },
+        },
+      };
+      ws.send(JSON.stringify(setupPayload));
+    };
+
+    ws.onmessage = async (event) => {
+      try {
+        const raw =
+          event.data instanceof Blob ? await event.data.text() : String(event.data || "");
+        const msg = JSON.parse(raw);
+
+        if (msg.setupComplete && !settled) {
+          settled = true;
+          clearTimeout(connectTimer);
+          resolve({
+            model: modelName,
+            sendAudioPcm: (float32, sampleRate) => {
+              if (!float32 || !float32.length || closed || ws.readyState !== WebSocket.OPEN) return;
+              ws.send(
+                JSON.stringify({
+                  realtimeInput: {
+                    audio: {
+                      mimeType: "audio/pcm;rate=16000",
+                      data: float32ToPcm16Base64(float32, sampleRate),
+                    },
+                  },
+                })
+              );
+            },
+            endAudioStream: () => {
+              if (closed || ws.readyState !== WebSocket.OPEN) return;
+              turnDone = false;
+              ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+            },
+            waitForTurnComplete: (maxWaitMs = 280) => {
+              if (turnDone || closed || ws.readyState !== WebSocket.OPEN) {
+                return Promise.resolve();
+              }
+              return new Promise((done) => {
+                const timer = setTimeout(() => {
+                  turnWaiters = turnWaiters.filter((fn) => fn !== finish);
+                  done();
+                }, maxWaitMs);
+                const finish = () => {
+                  clearTimeout(timer);
+                  done();
+                };
+                turnWaiters.push(finish);
+              });
+            },
+            close: () => {
+              if (closed) return;
+              closed = true;
+              clearTimeout(connectTimer);
+              signal?.removeEventListener("abort", onAbort);
+              flushTurnWaiters();
+              try {
+                if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                  ws.close();
+                }
+              } catch {
+                // ignore
+              }
+            },
+          });
+          return;
+        }
+
+        const sc = msg.serverContent;
+        if (!sc) return;
+
+        if (sc.inputTranscription?.text && onInputTranscript) {
+          onInputTranscript(sc.inputTranscription.text, sc.inputTranscription.languageCode);
+        }
+        if (sc.outputTranscription?.text && onOutputTranscript) {
+          onOutputTranscript(sc.outputTranscription.text);
+        }
+        if (sc.turnComplete || sc.generationComplete) {
+          flushTurnWaiters();
+        }
+      } catch (err) {
+        console.warn("Live WS message parse warning:", err);
+      }
+    };
+
+    ws.onerror = (evt) => {
+      clearTimeout(connectTimer);
+      if (!settled) {
+        finishReject(new Error(`WebSocket error on ${modelName}`));
+      } else if (!closed && onError) {
+        onError(evt);
+      }
+    };
+
+    ws.onclose = (evt) => {
+      clearTimeout(connectTimer);
+      signal?.removeEventListener("abort", onAbort);
+      if (!settled) {
+        finishReject(new Error(`Closed before ready (${evt.code}) on ${modelName}`));
+      } else if (!closed) {
+        closed = true;
+        flushTurnWaiters();
+        onClose?.(evt);
+      }
+    };
+  });
