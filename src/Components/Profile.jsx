@@ -162,3 +162,167 @@ export const Profile = () => {
                 type="button"
                 className="fv-avatar-pick-btn"
                 aria-label="Change avatar"
+                aria-describedby={avatarTipId}
+                aria-expanded={showAvatars}
+                onClick={() => setShowAvatars((v) => !v)}
+              >
+                <img
+                  src={`/${activeAvatar}.png`}
+                  alt=""
+                  className="fv-avatar-lg"
+                />
+                <span className="fv-avatar-pencil-badge" aria-hidden="true">
+                  <FiEdit2 size={12} />
+                </span>
+              </button>
+              <span id={avatarTipId} role="tooltip" className="fv-tooltip fv-tooltip--left">
+                <span>Change avatar</span>
+              </span>
+            </span>
+            <div className="fv-profile-identity">
+              <div className="fv-profile-identity__name">
+                {userProfile?.name || user?.displayName || "FinVoice User"}
+              </div>
+              <div className="fv-profile-identity__email">
+                {userProfile?.email || user?.email}
+              </div>
+            </div>
+          </div>
+
+          {!isEditing && (
+            <IconButton
+              icon={<FiEdit2 size={17} />}
+              label="Edit details"
+              variant="surface"
+              onClick={() => setIsEditing(true)}
+            />
+          )}
+        </div>
+
+        {showAvatars && (
+          <div className="fv-avatar-grid" style={{ marginBottom: "20px" }}>
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`fv-avatar-choice ${activeAvatar === n ? "is-selected" : ""}`}
+                onClick={() => handleAvatarSelect(n)}
+                aria-label={`Select avatar ${n}`}
+              >
+                <img src={`/${n}.png`} alt="" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <form className="fv-form" onSubmit={handleSave} noValidate>
+          <div className="fv-field">
+            <label htmlFor="prof-name">Full name</label>
+            <input
+              id="prof-name"
+              type="text"
+              className={`fv-input ${touched.name && fieldErrors.name ? "is-invalid" : ""}`}
+              disabled={!isEditing}
+              placeholder="Aarav Mehta"
+              value={editData.name}
+              onBlur={() => {
+                setTouched((p) => ({ ...p, name: true }));
+                setFieldErrors((p) => ({ ...p, name: validate("name", editData.name) }));
+              }}
+              onFocus={() => setFieldErrors((p) => ({ ...p, name: "" }))}
+              onChange={(e) => handleChange("name", e.target.value)}
+            />
+            {touched.name && fieldErrors.name && <p className="fv-field-error" role="alert">{fieldErrors.name}</p>}
+          </div>
+
+          <div className="fv-field">
+            <label htmlFor="prof-email">Email</label>
+            <input id="prof-email" type="email" className="fv-input" disabled value={editData.email} />
+          </div>
+
+          <div className="fv-field">
+            <label htmlFor="prof-mobile">Mobile</label>
+            <input
+              id="prof-mobile"
+              type="tel"
+              className="fv-input"
+              disabled={!isEditing}
+              placeholder="9876543210"
+              value={editData.mobile}
+              onChange={(e) => handleChange("mobile", e.target.value.replace(/\D/g, "").slice(0, 10))}
+            />
+          </div>
+
+          <div className="fv-field">
+            <label htmlFor="prof-pan">PAN (optional)</label>
+            <input
+              id="prof-pan"
+              type="text"
+              className={`fv-input ${touched.panCard && fieldErrors.panCard ? "is-invalid" : ""}`}
+              disabled={!isEditing}
+              placeholder="ABCDE1234F"
+              value={editData.panCard}
+              onBlur={() => {
+                setTouched((p) => ({ ...p, panCard: true }));
+                setFieldErrors((p) => ({ ...p, panCard: validate("panCard", editData.panCard) }));
+              }}
+              onFocus={() => setFieldErrors((p) => ({ ...p, panCard: "" }))}
+              onChange={(e) => handleChange("panCard", e.target.value)}
+            />
+            {touched.panCard && fieldErrors.panCard && <p className="fv-field-error" role="alert">{fieldErrors.panCard}</p>}
+          </div>
+
+          <div className="fv-field">
+            <label htmlFor="prof-aadhaar">Aadhaar (optional)</label>
+            <input
+              id="prof-aadhaar"
+              type="text"
+              className={`fv-input ${touched.aadhaar && fieldErrors.aadhaar ? "is-invalid" : ""}`}
+              disabled={!isEditing}
+              placeholder="XXXX-XXXX-XXXX"
+              value={editData.aadhaar}
+              onBlur={() => {
+                setTouched((p) => ({ ...p, aadhaar: true }));
+                setFieldErrors((p) => ({ ...p, aadhaar: validate("aadhaar", editData.aadhaar) }));
+              }}
+              onFocus={() => setFieldErrors((p) => ({ ...p, aadhaar: "" }))}
+              onChange={(e) => handleChange("aadhaar", e.target.value)}
+            />
+            {touched.aadhaar && fieldErrors.aadhaar && <p className="fv-field-error" role="alert">{fieldErrors.aadhaar}</p>}
+          </div>
+
+          {isEditing && (
+            <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="fv-btn fv-btn--secondary"
+                onClick={() => {
+                  setIsEditing(false);
+                  setShowAvatars(false);
+                }}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="fv-btn fv-btn--ink" aria-busy={saving ? "true" : undefined}>
+                {saving ? "Saving…" : "Save profile"}
+              </button>
+            </div>
+          )}
+        </form>
+      </section>
+
+      <div className="fv-profile-logout">
+        <button
+          type="button"
+          className="fv-btn fv-btn--logout"
+          onClick={handleLogout}
+          disabled={signingOut}
+          aria-busy={signingOut ? "true" : undefined}
+        >
+          <FiLogOut size={17} aria-hidden="true" />
+          <span>{signingOut ? "Logging out…" : "Log out"}</span>
+        </button>
+      </div>
+    </div>
+  );
+};
