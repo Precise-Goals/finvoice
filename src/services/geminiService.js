@@ -195,3 +195,200 @@ const applyRegexGuard = (tx, rawText) => {
     amount = local.amount;
   }
 
+  const rawCat = String(tx.category || local.category || "others").toLowerCase();
+  const category =
+    type === "income" || type === "savings"
+      ? null
+      : EXPENSE_CATEGORY_ENUM.includes(rawCat)
+      ? rawCat
+      : "others";
+
+  return {
+    type,
+    direction,
+    category,
+    amount: Math.round(amount * 100) / 100,
+    merchant: tx.merchant || "",
+    date: tx.date || new Date().toISOString().slice(0, 10),
+    description: tx.description || rawText || "Transaction",
+    confidence: Number(tx.confidence || 0.95),
+  };
+};
+
+/**
+ * Multimodal financial parser: supports text, image receipts/UPI screenshots,
+ * PDF/CSV statements, and audio recordings via Gemini 3.8 Flash.
+ */
+export const parseFinancialInput = async ({
+  text = "",
+  mediaPart = null, // { data: base64, mimeType }
+  fileName = "",
+  source = "voice",
+} = {}) => {
+  const hasText = Boolean(text && text.trim());
+  const hasMedia = Boolean(mediaPart?.data && mediaPart?.mimeType);
+  if (!hasText && !hasMedia) {
+    return { isTransaction: false, summary: "", transcript: "", detectedLanguage: "en", transactions: [] };
+  }
+
+  const parts = [];
+  if (hasMedia) {
+    parts.push({
+      inlineData: {
+        mimeType: mediaPart.mimeType,
+        data: mediaPart.data,
+      },
+    });
+  }
+
+  const instructionLine = hasText
+    ? text.trim()
+    : `Extract all financial transactions from this uploaded file${fileName ? ` (${fileName})` : ""}.`;
+  parts.push({ text: instructionLine });
+
+  try {
+    const response = await callGeminiGenerateContent({
+      model: getGeminiFlashModel(),
+      systemInstruction: PARSE_SYSTEM_PROMPT,
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        responseMimeType: "application/json",
+        responseSchema: STRUCTURED_PARSE_SCHEMA,
+      },
+    });
+
+    const responseParts = response?.candidates?.[0]?.content?.parts || [];
+    const rawText = responseParts
+      .map((p) => p.text || "")
+      .join("")
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    const parsed = JSON.parse(rawText || "{}");
+    const joinedAudioTranscript = responseParts
+      .map((p) => p.audioTranscription?.text || "")
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+    const resolvedTranscript =
+      parsed.transcript || joinedAudioTranscript || (hasText ? text.trim() : "");
+    const guardSourceText = hasText ? text.trim() : resolvedTranscript;
+    const isSingleTextParse = !hasMedia || mediaPart?.mimeType?.startsWith("audio/");
+
+    const transactions = Array.isArray(parsed.transactions)
+      ? parsed.transactions
+          .filter((t) => Number(t?.amount) > 0)
+          .map((t) => ({
+            ...(isSingleTextParse && parsed.transactions.length === 1
+              ? applyRegexGuard(t, guardSourceText)
+              : {
+                  ...t,
+                  amount: Math.abs(Number(t.amount || 0)),
+                  category:
+                    t.type === "income" || t.type === "savings"
+                      ? null
+                      : EXPENSE_CATEGORY_ENUM.includes(String(t.category || "").toLowerCase())
+                      ? String(t.category).toLowerCase()
+                      : "others",
+                }),
+            source,
+          }))
+      : [];
+
+    return {
+      isTransaction: Boolean(parsed.isTransaction && transactions.length > 0),
+      summary: parsed.summary || "",
+      transcript: resolvedTranscript,
+      detectedLanguage: parsed.detectedLanguage || "auto",
+      transactions,
+    };
+  } catch (err) {
+    console.warn("Gemini structured parse fallback to regex:", err);
+    if (hasText) {
+      const local = resolveIntent(text.trim());
+      if (local.isTransaction && local.amount > 0) {
+        return {
+          isTransaction: true,
+          summary: `Offline fallback: ${local.type} of ₹${local.amount}`,
+          transcript: text.trim(),
+          detectedLanguage: "auto",
+          transactions: [
+            {
+              type: local.type,
+              direction: local.direction,
+              category: local.category,
+              amount: local.amount,
+              merchant: "",
+              date: new Date().toISOString().slice(0, 10),
+              description: local.description || text.trim(),
+              confidence: local.confidence || 0.85,
+              source: `${source}-offline`,
+            },
+          ],
+        };
+      }
+    }
+    throw err;
+  }
+};
+
+/**
+ * Convenience single-transaction parser matching legacy signature.
+ */
+export const parseExpenseWithGemini = async (text) => {
+  const result = await parseFinancialInput({ text, source: "voice" });
+  return result.isTransaction && result.transactions.length
+    ? result.transactions[0]
+    : null;
+};
+
+/**
+ * Transcribe an audio Blob using Gemini 3.8 Flash multimodal audio understanding
+ * (used as reliable fallback when Live WebSocket disconnects or returns empty speech).
+ */
+export const transcribeAudioWithGemini = async (audioBlob) => {
+  const base64 = await blobToBase64(audioBlob);
+  const mimeType = audioBlob.type || "audio/webm";
+  const result = await parseFinancialInput({
+    text: "Transcribe this spoken audio accurately in its original language, and extract any financial transaction if present.",
+    mediaPart: { data: base64, mimeType },
+    source: "voice-fallback",
+  });
+  return {
+    transcript: (result.transcript || "").trim(),
+    language_code: result.detectedLanguage || "auto",
+    parsed: result,
+  };
+};
+
+/**
+ * Lightweight health check confirming live API access for gemini-4-live and gemini-3.8-flash.
+ */
+export const checkGeminiHealth = async () => {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    return { success: false, error: "VITE_GEMINI_API_KEY is not configured." };
+  }
+  const [liveModel] = getGeminiLiveModels();
+  const flashModel = getGeminiFlashModel();
+  try {
+    const res = await fetch(
+      `${GEMINI_API_BASE}/models/${encodeURIComponent(liveModel)}?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return {
+      success: true,
+      liveModel,
+      flashModel,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      liveModel,
+      flashModel,
+      error: err.message,
+    };
+  }
+};
