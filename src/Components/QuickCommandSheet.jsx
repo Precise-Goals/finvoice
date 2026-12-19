@@ -110,3 +110,115 @@ export default function QuickCommandSheet({ open, onClose }) {
         setErrorMsg("Include an INR amount like 450 or 50k.");
       }
     } catch {
+      setErrorMsg("Parser unavailable right now. Include a clear amount and retry.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <Motion.div
+          className="fv-overlay"
+          role="presentation"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !busy) onClose?.();
+          }}
+        >
+          <Motion.div
+            className="fv-quick-popup"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fv-cmd-title"
+            initial={{ opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+              <div>
+                <h2 id="fv-cmd-title" className="fv-dialog__title" style={{ marginBottom: "2px" }}>
+                  Log entry
+                </h2>
+                <span className="fv-mono-tag" style={{ color: "var(--ink-meta)" }}>
+                  One-step text save
+                </span>
+              </div>
+              <IconButton
+                icon={<FiX size={18} />}
+                label="Close popup"
+                shortcut="Esc"
+                onClick={onClose}
+              />
+            </div>
+
+            <form className="fv-form" onSubmit={handleSave} noValidate>
+              <div className="fv-field">
+                <label htmlFor="fv-quick-entry">What happened?</label>
+                <input
+                  ref={inputRef}
+                  id="fv-quick-entry"
+                  type="text"
+                  className="fv-input"
+                  style={{ borderRadius: "var(--radius-ledger)" }}
+                  placeholder="Spent 450 on dinner or Earned 50k salary"
+                  value={commandText}
+                  onChange={(e) => {
+                    setCommandText(e.target.value);
+                    if (errorMsg) setErrorMsg("");
+                  }}
+                />
+              </div>
+
+              {livePreview && (
+                <div
+                  className={`fv-quick-preview fv-mono-tag ${
+                    livePreview.direction === "inflow" ? "is-inflow" : "is-outflow"
+                  }`}
+                >
+                  <span>{livePreview.direction}</span>
+                  <span>·</span>
+                  <span>{livePreview.category || livePreview.type}</span>
+                  <span>·</span>
+                  <span>
+                    {livePreview.direction === "inflow" ? "+" : "-"}
+                    {formatINR(livePreview.amount)}
+                  </span>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="fv-alert fv-alert--error" role="alert">
+                  {errorMsg}
+                </div>
+              )}
+
+              {savedNotice && (
+                <div className="fv-alert fv-alert--success" role="status" aria-live="polite">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <FiCheck size={16} aria-hidden="true" />
+                    {savedNotice}
+                  </span>
+                </div>
+              )}
+
+              <MagneticButton
+                type="submit"
+                className="fv-btn fv-btn--violet-pill fv-btn--full"
+                aria-busy={busy ? "true" : undefined}
+                disabled={busy}
+              >
+                {busy ? "Saving…" : "Save entry"}
+              </MagneticButton>
+            </form>
+          </Motion.div>
+        </Motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
