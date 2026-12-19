@@ -83,3 +83,87 @@ const AgentWraper = () => {
           }}
           onPointerUp={stopListening}
           onPointerCancel={stopListening}
+          aria-pressed={isListening}
+          aria-label={isListening ? "Release to send" : "Hold to speak"}
+        >
+          <FiMic size={34} aria-hidden="true" />
+        </button>
+
+        <div className="fv-meter" style={{ background: "var(--surface-l2)" }} aria-hidden="true">
+          <div
+            className="fv-meter__fill"
+            style={{
+              background: "var(--system-blue)",
+              transform: `scaleX(${isListening ? Math.max(0.05, voiceLevel / 100) : 0})`,
+            }}
+          />
+        </div>
+
+        <div style={{ fontSize: "14px", color: "var(--ink-secondary)" }}>
+          {isListening
+            ? `Listening… ${recordDuration.toFixed(1)}s (auto-stops after pause)`
+            : isProcessing
+            ? "Breaking down with Gemini 3.8 Flash…"
+            : `Live balance: ${formatINR(totalBalance)} · Tap mic to speak`}
+        </div>
+      </section>
+
+      {errorMessage && (
+        <div className="fv-alert fv-alert--error" role="alert">
+          <p>{errorMessage}</p>
+          {errorDetail && (
+            <button
+              type="button"
+              className="fv-link-btn"
+              onClick={() => navigator.clipboard?.writeText(errorDetail).catch(() => {})}
+            >
+              Copy error details
+            </button>
+          )}
+        </div>
+      )}
+
+      {(interimTranscript || finalTranscript) && (
+        <section className="fv-panel fv-card-pad" aria-label="Transcript">
+          <span className="fv-meta-label">
+            {isListening ? "Live transcript" : `Captured (${status})`}
+          </span>
+          <p>{interimTranscript || finalTranscript}</p>
+        </section>
+      )}
+
+      {lastTransaction && (
+        <section className="fv-panel fv-card-pad" aria-label="Logged transaction">
+          <span className="fv-meta-label">Logged atomically</span>
+          <div className="fv-ledger-row" style={{ borderBottom: "none", paddingBottom: 0 }}>
+            <CategoryIcon category={lastTransaction.category || "others"} size={18} />
+            <div className="fv-ledger-row__main">
+              <div className="fv-ledger-row__title">{lastTransaction.description}</div>
+              <div className="fv-ledger-row__meta">
+                {lastTransaction.type}
+                {lastTransaction.category ? ` · ${lastTransaction.category}` : ""}
+              </div>
+            </div>
+            <span
+              className={`fv-amount ${
+                lastTransaction.direction === "inflow" ? "is-inflow" : "is-outflow"
+              }`}
+            >
+              {lastTransaction.direction === "inflow" ? "+" : "-"}
+              {formatINR(lastTransaction.amount)}
+            </span>
+          </div>
+        </section>
+      )}
+
+      {assistantReply && (
+        <section className="fv-panel fv-card-pad" aria-label="Gemini response">
+          <span className="fv-meta-label">FinVoice response</span>
+          <ReactMarkdown>{assistantReply}</ReactMarkdown>
+        </section>
+      )}
+    </div>
+  );
+};
+
+export default AgentWraper;
