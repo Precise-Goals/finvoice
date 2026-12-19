@@ -16,3 +16,21 @@ export default function IntroAnimation({ onComplete }) {
     if (reduced || alreadySeen) {
       onComplete?.();
       return;
+    }
+
+    sessionStorage.setItem(SEEN_KEY, "1");
+    const leaveTimer = setTimeout(() => setLeaving(true), 200);
+    const doneTimer = setTimeout(() => onComplete?.(), 380);
+    return () => {
+      clearTimeout(leaveTimer);
+      clearTimeout(doneTimer);
+    };
+  }, [onComplete]);
+
+  return (
+    <div className={`fv-splash ${leaving ? "is-leaving" : ""}`} aria-hidden="true">
+      <img src="/LOGO.png" alt="" className="fv-splash__logo" />
+      <span className="fv-splash__wordmark">FinVoice</span>
+    </div>
+  );
+}
