@@ -324,3 +324,328 @@ export const FinancialDataProvider = ({ children }) => {
     () => expenseTransactions.reduce((acc, t) => acc + Number(t.amount || 0), 0),
     [expenseTransactions]
   );
+  const totalSpendingsAmount = useMemo(
+    () => spendingTransactions.reduce((acc, t) => acc + Number(t.amount || 0), 0),
+    [spendingTransactions]
+  );
+  const totalSpendings = totalExpensesAmount + totalSpendingsAmount;
+
+  const topExpenseCategory = useMemo(() => {
+    let maxCat = "others";
+    let maxVal = -1;
+    for (const [cat, val] of Object.entries(categoryTotals)) {
+      if (val > maxVal) {
+        maxVal = val;
+        maxCat = cat;
+      }
+    }
+    return { category: maxCat, amount: Math.max(0, maxVal) };
+  }, [categoryTotals]);
+
+  const commitTransactionsAtomic = useCallback(
+    async (payloads) => {
+      if (!user?.uid || !payloads.length) return false;
+      const userRef = ref(rtdb, `users/${user.uid}`);
+      const nowIso = new Date().toISOString();
+
+      // Snapshot for rollback and apply optimistic state immediately (<16ms odometer response)
+      const prevBal = totalBalance;
+      const prevCats = categoryTotals;
+      const prevTx = transactions;
+
+      const optimisticAdded = payloads.map((tx, idx) => ({
+        id: `opt-${Date.now()}-${idx}`,
+        ...tx,
+      }));
+      let deltaBal = 0;
+      const nextCats = { ...categoryTotals };
+      for (const tx of payloads) {
+        deltaBal += tx.direction === "inflow" ? tx.amount : -tx.amount;
+        if (tx.type === "expense" && tx.category) {
+          nextCats[tx.category] = Number(nextCats[tx.category] || 0) + tx.amount;
+        }
+      }
+      setTotalBalance(Math.round((prevBal + deltaBal) * 100) / 100);
+      setCategoryTotals(nextCats);
+      setTransactions([...optimisticAdded, ...prevTx]);
+
+      try {
+        await runTransaction(userRef, (current) => {
+          const next = current ? { ...current } : {};
+          const txMap = next.transactions ? { ...next.transactions } : {};
+          const cats = normalizeCategoryTotals(next.categoryTotals);
+          let balance = Number(next.totalBalance || 0);
+
+          for (const tx of payloads) {
+            const key = push(ref(rtdb, `users/${user.uid}/transactions`)).key;
+            if (!key) continue;
+            txMap[key] = tx;
+            balance += tx.direction === "inflow" ? tx.amount : -tx.amount;
+            if (tx.type === "expense" && tx.category) {
+              cats[tx.category] = Number(cats[tx.category] || 0) + tx.amount;
+            }
+          }
+
+          next.transactions = txMap;
+          next.categoryTotals = cats;
+          next.totalBalance = Math.round(balance * 100) / 100;
+          next.lastUpdated = nowIso;
+          return next;
+        });
+        return true;
+      } catch (err) {
+        console.error("Atomic transaction commit failed, rolling back:", err);
+        setTotalBalance(prevBal);
+        setCategoryTotals(prevCats);
+        setTransactions(prevTx);
+        return false;
+      }
+    },
+    [user, totalBalance, categoryTotals, transactions]
+  );
+
+  const processTransaction = useCallback(
+    async (analysis, originalText = "", language = "en", source = "voice") => {
+      if (!user?.uid || !analysis || !(Number(analysis.amount) > 0)) return false;
+      const tx = buildTxPayload(analysis, originalText, language, source);
+      return commitTransactionsAtomic([tx]);
+    },
+    [user, commitTransactionsAtomic]
+  );
+
+  const processBatchTransactions = useCallback(
+    async (items = [], sourceLabel = "text") => {
+      if (!user?.uid || !Array.isArray(items) || !items.length) return false;
+      const payloads = items
+        .filter((it) => Number(it?.amount) > 0)
+        .map((it) =>
+          buildTxPayload(
+            it,
+            it.rawText || it.description || "",
+            it.languageDetected || "en",
+            it.source || sourceLabel
+          )
+        );
+      if (!payloads.length) return false;
+      return commitTransactionsAtomic(payloads);
+    },
+    [user, commitTransactionsAtomic]
+  );
+
+  const addGoal = useCallback(
+    async ({ title, type, plan, required }) => {
+      if (!user?.uid) return false;
+      try {
+        await push(ref(rtdb, `users/${user.uid}/goals`), {
+          title: String(title || "").trim(),
+          type: type || "Others",
+          plan: plan || "Individual",
+          required: Math.max(1, parseFloat(required)),
+          createdAt: new Date().toISOString(),
+        });
+        return true;
+      } catch (err) {
+        console.error("Failed to add goal:", err);
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const updateGoal = useCallback(
+    async (goalId, patch = {}) => {
+      if (!user?.uid || !goalId) return false;
+      try {
+        const cleanPatch = {};
+        if (typeof patch.title === "string" && patch.title.trim()) {
+          cleanPatch.title = patch.title.trim();
+        }
+        if (patch.required !== undefined && Number(patch.required) > 0) {
+          cleanPatch.required = Number(patch.required);
+        }
+        if (patch.type) cleanPatch.type = patch.type;
+        if (patch.plan) cleanPatch.plan = patch.plan;
+        cleanPatch.updatedAt = new Date().toISOString();
+        await update(ref(rtdb, `users/${user.uid}/goals/${goalId}`), cleanPatch);
+        return true;
+      } catch (err) {
+        console.error("Failed to update goal:", err);
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const removeGoal = useCallback(
+    async (goalId) => {
+      if (!user?.uid || !goalId) return false;
+      try {
+        await remove(ref(rtdb, `users/${user.uid}/goals/${goalId}`));
+        return true;
+      } catch (err) {
+        console.error("Failed to remove goal:", err);
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const resetFinancialData = useCallback(async () => {
+    if (!user?.uid) return false;
+    try {
+      await update(ref(rtdb, `users/${user.uid}`), {
+        totalBalance: 0,
+        initialBalance: 0,
+        categoryTotals: DEFAULT_CATEGORY_TOTALS,
+        transactions: null,
+        lastUpdated: new Date().toISOString(),
+      });
+      setTotalBalance(0);
+      setCategoryTotals(DEFAULT_CATEGORY_TOTALS);
+      setTransactions([]);
+      try {
+        localStorage.removeItem(cacheKeyFor(user.uid));
+      } catch {
+        // ignore storage errors
+      }
+      return true;
+    } catch (err) {
+      console.error("Failed to reset financial data:", err);
+      return false;
+    }
+  }, [user]);
+
+  const updateProfileData = useCallback(
+    async (details) => {
+      if (!user?.uid) return false;
+      try {
+        await update(ref(rtdb, `users/${user.uid}`), {
+          ...details,
+          updatedAt: new Date().toISOString(),
+        });
+        setUserProfile((prev) => ({ ...prev, ...details }));
+        return true;
+      } catch (err) {
+        console.error("Failed to update profile data:", err);
+        return false;
+      }
+    },
+    [user]
+  );
+
+  const saveOnboardingDetails = useCallback(
+    async ({ name, avatar, initialBalance, goal, mobile, panCard, aadhaar, contact }) => {
+      if (!user?.uid) return false;
+      try {
+        const parsedBalance = Number(initialBalance) || 0;
+        const updates = {
+          name: name || userProfile.name || "FinVoice User",
+          avatar: avatar || userProfile.avatar || 1,
+          totalBalance: parsedBalance,
+          initialBalance: parsedBalance,
+          onboardingCompleted: true,
+          updatedAt: new Date().toISOString(),
+        };
+
+        if (contact) updates.contact = contact;
+        if (mobile) updates.mobile = mobile;
+        if (panCard) updates.panCard = panCard;
+        if (aadhaar) updates.aadhaar = aadhaar;
+
+        await update(ref(rtdb, `users/${user.uid}`), updates);
+
+        setTotalBalance(parsedBalance);
+        setUserProfile((prev) => ({
+          ...prev,
+          name: updates.name,
+          avatar: updates.avatar,
+          mobile: updates.mobile || prev.mobile,
+          panCard: updates.panCard || prev.panCard,
+          aadhaar: updates.aadhaar || prev.aadhaar,
+          onboardingCompleted: true,
+          initialBalance: parsedBalance,
+        }));
+
+        if (goal?.title && Number(goal?.required) > 0) {
+          await push(ref(rtdb, `users/${user.uid}/goals`), {
+            title: goal.title,
+            type: goal.type || "Others",
+            plan: goal.plan || "Individual",
+            required: parseFloat(goal.required),
+            createdAt: new Date().toISOString(),
+          });
+        }
+
+        return true;
+      } catch (err) {
+        console.error("Failed to save onboarding details:", err);
+        return false;
+      }
+    },
+    [user, userProfile]
+  );
+
+  const openAssistantWithQuery = useCallback((query) => {
+    setAssistantPreloadQuery(query);
+    setIsAssistantOpen(true);
+  }, []);
+
+  const openIntakeSheet = useCallback((tab = "text") => {
+    setIntakeDefaultTab(tab);
+    setIsIntakeOpen(true);
+  }, []);
+
+  const value = {
+    loading,
+    isSynced,
+    totalBalance,
+    categoryTotals,
+    transactions,
+    recentTransactions: transactions.slice(0, 25),
+    incomeTransactions,
+    totalIncomeAmount,
+    goals,
+    userProfile,
+    totalSavingsAmount,
+    totalExpensesAmount,
+    totalSpendingsAmount,
+    totalSpendings,
+    topExpenseCategory,
+    processTransaction,
+    processBatchTransactions,
+    addGoal,
+    updateGoal,
+    removeGoal,
+    resetFinancialData,
+    updateProfileData,
+    saveOnboardingDetails,
+    isOnboardingOpen,
+    setIsOnboardingOpen,
+    isIntakeOpen,
+    setIsIntakeOpen,
+    intakeDefaultTab,
+    setIntakeDefaultTab,
+    openIntakeSheet,
+    isAssistantOpen,
+    setIsAssistantOpen,
+    assistantPreloadQuery,
+    setAssistantPreloadQuery,
+    openAssistantWithQuery,
+  };
+
+  return (
+    <FinancialDataContext.Provider value={value}>
+      {children}
+    </FinancialDataContext.Provider>
+  );
+};
+
+export const useFinancialData = () => {
+  const context = useContext(FinancialDataContext);
+  if (!context) {
+    throw new Error(
+      "useFinancialData must be used within a FinancialDataProvider"
+    );
+  }
+  return context;
+};
