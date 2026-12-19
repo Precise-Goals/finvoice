@@ -1,36 +1,38 @@
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { LazyMotion, domMax, MotionConfig } from "framer-motion";
 import "./App.css";
 import Home from "./Containers/Home";
 import Dashboard from "./Containers/Dashboard";
 import Chat from "./Containers/Chat";
 import Goals from "./Containers/Goals";
 import AgentWraper from "./Containers/AgentWraper";
-import { app } from "./firebase";
-import {
-  getAuth,
-  onAuthStateChanged,
-  signOut,
-} from "firebase/auth";
-import { UserContext, useUser } from "./UserContext";
-import { FinancialDataProvider } from "./context/FinancialDataContext";
 import LogUp from "./Containers/LogUp";
+import Onboarding from "./Containers/Onboarding";
+import { Profile } from "./Components/Profile";
+import TopBar from "./Components/TopBar";
 import Navbar from "./Components/Navbar";
 import IntroAnimation from "./Components/IntroAnimation";
-import { UsawerR } from "./Components/UsawerR";
-import { Profile } from "./Components/Profile";
+import QuickCommandSheet from "./Components/QuickCommandSheet";
+import OnboardingModal from "./Components/OnboardingModal";
+import { DashboardSkeleton } from "./Components/ui/Skeleton";
+import { auth } from "./firebase";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { UserContext, useUser } from "./UserContext";
+import { FinancialDataProvider, useFinancialData } from "./context/FinancialDataContext";
+import { VoiceSessionProvider } from "./context/VoiceSessionContext";
 
 function UserProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const auth = getAuth(app);
-
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
         setUser({
           uid: firebaseUser.uid,
+          email: firebaseUser.email,
+          displayName: firebaseUser.displayName,
           isAnonymous: firebaseUser.isAnonymous,
         });
       } else {
@@ -38,104 +40,49 @@ function UserProvider({ children }) {
       }
       setLoading(false);
     });
-
     return () => unsubscribe();
   }, []);
 
-  const value = { user, loading, signOut: () => signOut(getAuth(app)) };
-
+  const value = { user, loading, signOut: () => signOut(auth) };
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>;
 }
 
-// --- Private Route Wrapper ---
-function PrivateRoute({ element }) {
-  const { user, loading } = useUser();
-  if (loading) return <div></div>;
-  return user ? element : <Navigate to="/" replace />;
+function PrivateRoute({ element, allowUnboarded = false, skipOnboarding }) {
+  const { user, loading: authLoading } = useUser();
+  const { userProfile, loading: finLoading } = useFinancialData();
+
+  if (authLoading || (user && finLoading)) {
+    return <DashboardSkeleton />;
+  }
+  if (!user) {
+    return <Navigate to="/logup" replace />;
+  }
+  if (!allowUnboarded && !skipOnboarding && !userProfile?.onboardingCompleted) {
+    return <Navigate to="/onboarding" replace />;
+  }
+  return element;
 }
 
-// --- Route Data ---
-const routeData = [
-  {
-    route: "/",
-    component: Home,
-    private: false,
-  },
-  {
-    route: "/dashboard",
-    component: Dashboard,
-    private: true,
-  },
-  {
-    route: "/chat",
-    component: Chat,
-    private: true,
-  },
-  {
-    route: "/goals",
-    component: Goals,
-    private: true,
-  },
-  {
-    route: "/agent",
-    component: AgentWraper,
-    private: true,
-  },
-  {
-    route: "/logup",
-    component: LogUp,
-    private: false,
-  },
-  {
-    route: "/profile",
-    component: Profile,
-    private: true,
-  },
-];
+function AppShell() {
+  const {
+    isIntakeOpen,
+    setIsIntakeOpen,
+    openIntakeSheet,
+    isOnboardingOpen,
+    setIsOnboardingOpen,
+  } = useFinancialData();
+  const { user } = useUser();
+  const location = useLocation();
+  const [skipOnboarding, setSkipOnboarding] = useState(false);
 
-function App() {
-  const [introDone, setIntroDone] = useState(false);
-
-  return (
-    <>
-      {!introDone && <IntroAnimation onComplete={() => setIntroDone(true)} />}
-
-      {introDone && (
-        <div className="App">
-          <div className="wrapper">
-            <UserProvider>
-              <FinancialDataProvider>
-                <BrowserRouter>
-                  <UsawerR />
-                  <div className="divsa"></div>
-
-                  <Navbar />
-                  <Routes>
-                    {routeData.map((route, index) =>
-                      route.private ? (
-                        <Route
-                          key={index}
-                          path={route.route}
-                          element={<PrivateRoute element={<route.component />} />}
-                        />
-                      ) : (
-                        <Route
-                          key={index}
-                          path={route.route}
-                          element={<route.component />}
-                        />
-                      )
-                    )}
-                    <Route path="*" element={<Home />} />
-                  </Routes>
-                </BrowserRouter>
-              </FinancialDataProvider>
-            </UserProvider>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
-export default App;
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!user) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openIntakeSheet("text");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, openIntakeSheet]);
