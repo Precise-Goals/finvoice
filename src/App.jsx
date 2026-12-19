@@ -86,3 +86,90 @@ function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [user, openIntakeSheet]);
+
+  const isHome = location.pathname === "/";
+  const isAuth = location.pathname === "/logup";
+  const pageClass = isAuth
+    ? "fv-page--auth"
+    : isHome
+    ? `fv-page fv-page--home ${user ? "has-dock" : ""}`
+    : "fv-page";
+
+  return (
+    <div className={`fv-app ${isHome ? "fv-app--home" : ""}`}>
+      <a href="#main-content" className="fv-skip-link">
+        Skip to main content
+      </a>
+      <TopBar />
+      <main id="main-content" className={pageClass}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/logup" element={<LogUp />} />
+          <Route
+            path="/onboarding"
+            element={
+              <PrivateRoute
+                allowUnboarded
+                skipOnboarding={skipOnboarding}
+                element={<Onboarding onSkipSession={() => setSkipOnboarding(true)} />}
+              />
+            }
+          />
+          <Route
+            path="/dashboard"
+            element={<PrivateRoute skipOnboarding={skipOnboarding} element={<Dashboard />} />}
+          />
+          <Route
+            path="/chat"
+            element={<PrivateRoute skipOnboarding={skipOnboarding} element={<Chat />} />}
+          />
+          <Route
+            path="/goals"
+            element={<PrivateRoute skipOnboarding={skipOnboarding} element={<Goals />} />}
+          />
+          <Route
+            path="/agent"
+            element={<PrivateRoute skipOnboarding={skipOnboarding} element={<AgentWraper />} />}
+          />
+          <Route
+            path="/profile"
+            element={<PrivateRoute skipOnboarding={skipOnboarding} element={<Profile />} />}
+          />
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </main>
+      <Navbar />
+      <QuickCommandSheet
+        open={isIntakeOpen}
+        onClose={() => setIsIntakeOpen(false)}
+      />
+      <OnboardingModal
+        isOpen={isOnboardingOpen}
+        onClose={() => setIsOnboardingOpen(false)}
+      />
+    </div>
+  );
+}
+
+function App() {
+  const [introDone, setIntroDone] = useState(false);
+
+  return (
+    <LazyMotion features={domMax}>
+      <MotionConfig reducedMotion={process.env.NODE_ENV === "production" ? "user" : "never"}>
+        {!introDone && <IntroAnimation onComplete={() => setIntroDone(true)} />}
+        <UserProvider>
+          <FinancialDataProvider>
+            <VoiceSessionProvider>
+              <BrowserRouter>
+                <AppShell />
+              </BrowserRouter>
+            </VoiceSessionProvider>
+          </FinancialDataProvider>
+        </UserProvider>
+      </MotionConfig>
+    </LazyMotion>
+  );
+}
+
+export default App;
