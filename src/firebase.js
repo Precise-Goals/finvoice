@@ -29,3 +29,33 @@ if (typeof window !== "undefined") {
   isSupported()
     .then((ok) => {
       if (ok) analytics = getAnalytics(app);
+    })
+    .catch(() => {});
+}
+
+// Optional non-breaking App Check: only activates when a reCAPTCHA Enterprise site key is provided
+let appCheck = null;
+export const initOptionalAppCheck = () => {
+  if (appCheck || typeof window === "undefined") return appCheck;
+  const siteKey = import.meta.env?.VITE_RECAPTCHA_SITE_KEY;
+  if (!siteKey) return null;
+
+  if (import.meta.env?.DEV) {
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN =
+      import.meta.env?.VITE_APPCHECK_DEBUG_TOKEN || true;
+  }
+
+  try {
+    appCheck = initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.warn("App Check initialization skipped:", err);
+  }
+  return appCheck;
+};
+
+initOptionalAppCheck();
+
+export { app, analytics, auth, rtdb, firestoreDb, appCheck };
