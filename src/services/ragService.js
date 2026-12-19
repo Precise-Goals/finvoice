@@ -197,3 +197,201 @@ const executeToolCall = (name, args, financialData) => {
       totalBalance: Number(financialData?.totalBalance || 0),
       totalIncome: Number(financialData?.totalIncomeAmount || 0),
       totalSavings: Number(financialData?.totalSavingsAmount || 0),
+      totalSpendings: Number(financialData?.totalSpendings || 0),
+      transactionCount: (financialData?.transactions || []).length,
+    };
+  }
+  if (name === "getCategorySpending") {
+    const totals = financialData?.categoryTotals || {};
+    if (args?.category) {
+      return {
+        category: args.category,
+        spentINR: Number(totals[args.category] || 0),
+      };
+    }
+    return {
+      categories: totals,
+      topCategory: financialData?.topExpenseCategory || { category: "others", amount: 0 },
+    };
+  }
+  if (name === "getGoalsGapAnalysis") {
+    return {
+      goals: (financialData?.goals || []).map((g) => ({
+        title: g.title,
+        type: g.type,
+        requiredINR: g.required,
+        progressPercent: g.progressPercent,
+        remainingINR: g.remainingAmount,
+        isAchieved: g.isAchieved,
+      })),
+    };
+  }
+  if (name === "getCashFlowForecast") {
+    const fc = computeCashFlowForecast({
+      totalBalance: financialData?.totalBalance || 0,
+      transactions: financialData?.transactions || [],
+      goals: financialData?.goals || [],
+      horizonDays: args?.horizonDays || 30,
+    });
+    return {
+      horizonDays: fc.horizonDays,
+      projectedEndBalance: fc.projectedEndBalance,
+      projectedP10: fc.projectedP10,
+      projectedP90: fc.projectedP90,
+      dailyNetVelocity: fc.dailyNetVelocity,
+      safeDailySpend: fc.safeDailySpend,
+      runwayDays: fc.runwayDays,
+      goalProjections: fc.goalProjections,
+    };
+  }
+  return { error: `Unknown tool: ${name}` };
+};
+
+export const buildSystemPrompt = (contextText) =>
+  `You are FinVoice AI, a grounded personal finance assistant for Indian users powered by Gemini 3.8 Flash.
+Always reply in the exact same language as the user's message (English, Hindi, Marathi, Hinglish, Bengali, Tamil, Telugu, etc.).
+Use ONLY exact INR figures from the live context below or from tool calls. Never fabricate balances, goals, or forecasts.
+Keep replies concise, structured with clean bullet points, and actionable.
+
+${contextText}`;
+
+/**
+ * Ask FinVoice Assistant using Gemini 3.8 Flash with live RAG + function calling + optional multimodal attachment.
+ */
+export const askFinVoiceAssistant = async ({
+  query,
+  history = [],
+  financialData,
+  userProfile = {},
+  mediaPart = null,
+}) => {
+  const cleanQuery = (query || "").trim();
+  const { intent, contextText, groundTruthData } = retrieveRAGContext(
+    cleanQuery,
+    financialData,
+    userProfile
+  );
+
+  const contents = [];
+  for (const msg of history.slice(-6)) {
+    if (!msg?.text) continue;
+    contents.push({
+      role: msg.sender === "user" ? "user" : "model",
+      parts: [{ text: String(msg.text) }],
+    });
+  }
+
+  const userParts = [];
+  if (mediaPart?.data && mediaPart?.mimeType) {
+    userParts.push({
+      inlineData: { mimeType: mediaPart.mimeType, data: mediaPart.data },
+    });
+  }
+  userParts.push({
+    text: cleanQuery || "Analyze this attached financial document or image in context of my live balance and goals.",
+  });
+  contents.push({ role: "user", parts: userParts });
+
+  const model = getGeminiFlashModel();
+  const systemInstruction = buildSystemPrompt(contextText);
+  const toolCallsUsed = [];
+
+  let response = await callGeminiGenerateContent({
+    model,
+    systemInstruction,
+    contents,
+    tools: ADVISOR_TOOLS,
+  });
+
+  // Handle up to 2 function-calling round trips
+  for (let round = 0; round < 2; round += 1) {
+    const modelParts = response?.candidates?.[0]?.content?.parts || [];
+    const fnCalls = modelParts.filter((p) => p.functionCall);
+    if (!fnCalls.length) break;
+
+    contents.push({ role: "model", parts: modelParts });
+    const responseParts = fnCalls.map((p) => {
+      const { name, args } = p.functionCall;
+      toolCallsUsed.push(name);
+      const result = executeToolCall(name, args || {}, financialData);
+      return {
+        functionResponse: {
+          name,
+          response: { result },
+        },
+      };
+    });
+    contents.push({ role: "user", parts: responseParts });
+
+    response = await callGeminiGenerateContent({
+      model,
+      systemInstruction,
+      contents,
+      tools: ADVISOR_TOOLS,
+    });
+  }
+
+  const finalParts = response?.candidates?.[0]?.content?.parts || [];
+  const reply = finalParts
+    .filter((p) => typeof p.text === "string")
+    .map((p) => p.text)
+    .join("")
+    .trim();
+
+  const sourcesUsed = [
+    `Balance: ${formatINR(groundTruthData.totalBalance)}`,
+    `Goals: ${groundTruthData.goalsCount}`,
+    `Top spend: ${String(groundTruthData.topExpense).toUpperCase()}`,
+    ...toolCallsUsed.map((t) => `Tool: ${t}`),
+  ];
+
+  return {
+    reply: reply || "I checked your live account data but could not generate a summary. Please rephrase your question.",
+    intent,
+    sourcesUsed,
+    toolCallsUsed,
+  };
+};
+
+export const getDynamicSuggestions = (financialData) => {
+  const { totalBalance = 0, goals = [], topExpenseCategory = {} } = financialData || {};
+  const suggestions = [];
+  if (goals.length > 0) {
+    suggestions.push(`Can I afford "${goals[0].title}" soon?`);
+  } else {
+    suggestions.push("How should I plan a ₹1,00,000 emergency fund?");
+  }
+  suggestions.push("Forecast my cash flow for the next 30 days");
+  if (topExpenseCategory?.amount > 0) {
+    suggestions.push(`How can I cut my ${topExpenseCategory.category} spending?`);
+  } else {
+    suggestions.push("Summarize my income and spending breakdown");
+  }
+  if (totalBalance > 10000) {
+    suggestions.push("Where should I park my spare balance safely?");
+  } else {
+    suggestions.push("Give me a quick weekly savings plan");
+  }
+  return suggestions.slice(0, 4);
+};
+
+export const generateInstantInsights = (financialData) => {
+  const { totalBalance = 0, totalSpendings = 0, goals = [], topExpenseCategory = {} } =
+    financialData || {};
+  const insights = [];
+  if (topExpenseCategory?.amount > 0) {
+    insights.push(
+      `Highest spend is ${topExpenseCategory.category} (${formatINR(topExpenseCategory.amount)}).`
+    );
+  }
+  if (goals.length > 0) {
+    const g = goals[0];
+    insights.push(
+      `${g.title} is ${g.progressPercent}% funded (${formatINR(g.remainingAmount)} remaining).`
+    );
+  }
+  if (totalSpendings > totalBalance && totalSpendings > 0) {
+    insights.push("Outflows currently exceed your remaining balance.");
+  }
+  return insights;
+};
