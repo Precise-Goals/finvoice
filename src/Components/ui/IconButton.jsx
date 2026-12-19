@@ -18,3 +18,23 @@ export default function IconButton({
   const tooltipId = useId();
 
   return (
+    <span className="fv-icon-btn-wrap">
+      <button
+        type={type}
+        className={`fv-icon-btn fv-icon-btn--${variant} ${className}`.trim()}
+        aria-label={label}
+        aria-describedby={tooltipId}
+        aria-pressed={ariaPressed}
+        disabled={disabled}
+        onClick={onClick}
+        {...rest}
+      >
+        {icon}
+      </button>
+      <span id={tooltipId} role="tooltip" className="fv-tooltip">
+        <span>{label}</span>
+        {shortcut && <kbd className="fv-kbd">{shortcut}</kbd>}
+      </span>
+    </span>
+  );
+}
