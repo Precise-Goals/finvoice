@@ -17,3 +17,22 @@
   opacity: 0;
   pointer-events: none;
 }
+
+.fv-splash__logo {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+
+.fv-splash__wordmark {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-splash {
+    transition: none;
+  }
+}
