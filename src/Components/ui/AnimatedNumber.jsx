@@ -29,3 +29,34 @@ function DigitWheel({ digit }) {
     </span>
   );
 }
+
+/**
+ * 60fps GPU-composited odometer rolling number ticker.
+ */
+export default function AnimatedNumber({
+  value = 0,
+  format = "inr",
+  prefix = "",
+  suffix = "",
+  className = "",
+}) {
+  const text = `${prefix}${formatValue(Number(value) || 0, format)}${suffix}`;
+  const chars = text.split("");
+
+  return (
+    <span className={`fv-odometer fv-tabular ${className}`.trim()} aria-label={text}>
+      {chars.map((ch, idx) => {
+        if (ch >= "0" && ch <= "9") {
+          // Key from the right so place values roll smoothly when length grows
+          const placeKey = `${chars.length - idx}-${format}`;
+          return <DigitWheel key={placeKey} digit={Number(ch)} />;
+        }
+        return (
+          <span key={`s-${idx}-${ch}`} className="fv-odometer__static" aria-hidden="true">
+            {ch}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
