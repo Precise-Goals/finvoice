@@ -128,3 +128,133 @@ export const computeCashFlowForecast = ({
   const variance =
     dailySeries.length > 1
       ? dailySeries.reduce((s, v) => s + (v - meanDailyNet) ** 2, 0) /
+        (dailySeries.length - 1)
+      : 0;
+  const baseStd = validTx.length ? Math.sqrt(variance) : 0;
+  const dailyStd = Math.max(
+    baseStd,
+    startBalance * 0.006,
+    Math.abs(effectiveDailyNet) * 0.35,
+    startBalance > 0 || validTx.length > 0 || dailyAdjustment !== 0 ? 120 : 0
+  );
+  const Z_90 = 1.2816;
+
+  const avgDailyOutflow = validTx.length ? totalOutflow / spanDays : 0;
+  const avgDailyInflow = validTx.length ? totalInflow / spanDays : 0;
+  const recurring = detectRecurringSeries(validTx, nowMs);
+
+  const monthNames = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
+
+  const points = [];
+  let runwayDays = null;
+  for (let d = 0; d <= safeHorizon; d += 1) {
+    const dt = new Date(nowMs + d * DAY_MS);
+    const label = d === 0 ? "Today" : `${monthNames[dt.getMonth()]} ${dt.getDate()}`;
+    const expected = startBalance + effectiveDailyNet * d;
+    const spread = dailyStd * Math.sqrt(d) * Z_90 * 0.45;
+    const p50 = Math.max(0, round2(expected));
+    const p10 = Math.max(0, round2(expected - spread));
+    const p90 = Math.max(p50, round2(expected + spread));
+
+    if (runwayDays === null && d > 0 && expected <= 0) {
+      runwayDays = d;
+    }
+
+    points.push({
+      dayOffset: d,
+      date: dt.toISOString().slice(0, 10),
+      day: label,
+      p10,
+      p50,
+      p90,
+      bandRange: [p10, p90],
+    });
+  }
+
+  // Exact goal ETAs using effective net velocity
+  const goalProjections = (Array.isArray(goals) ? goals : []).map((g) => {
+    const target = Math.max(1, Number(g?.required || 1));
+    const gap = Math.max(0, target - startBalance);
+    let etaDays = null;
+    let estimatedCompletionDate = null;
+    if (gap === 0) {
+      etaDays = 0;
+      estimatedCompletionDate = new Date(nowMs).toISOString().slice(0, 10);
+    } else if (effectiveDailyNet > 0) {
+      etaDays = Math.ceil(gap / effectiveDailyNet);
+      estimatedCompletionDate = new Date(nowMs + etaDays * DAY_MS)
+        .toISOString()
+        .slice(0, 10);
+    }
+    return {
+      id: g.id || g.title,
+      title: g.title || "Goal",
+      target,
+      remaining: round2(gap),
+      etaDays,
+      estimatedCompletionDate,
+    };
+  });
+
+  const safeDailySpend =
+    avgDailyInflow > 0
+      ? round2(Math.max(0, avgDailyInflow * 0.8))
+      : round2(Math.max(0, startBalance / Math.max(30, safeHorizon)));
+
+  return {
+    engine: "finvoice-exact-ewma-v1",
+    generatedAt: new Date(nowMs).toISOString(),
+    horizonDays: safeHorizon,
+    startBalance: round2(startBalance),
+    projectedEndBalance: points[points.length - 1]?.p50 ?? round2(startBalance),
+    projectedP10: points[points.length - 1]?.p10 ?? round2(startBalance),
+    projectedP90: points[points.length - 1]?.p90 ?? round2(startBalance),
+    dailyNetVelocity: round2(effectiveDailyNet),
+    avgDailyInflow: round2(avgDailyInflow),
+    avgDailyOutflow: round2(avgDailyOutflow),
+    safeDailySpend,
+    runwayDays,
+    recurringItems: recurring,
+    goalProjections,
+    points,
+  };
+};
+
+/**
+ * Compute exact cash-flow forecast locally, calling an external forecasting URL
+ * only when explicitly configured with an http(s) VITE_FORECAST_API_URL.
+ */
+export const fetchCashFlowForecast = async (payload) => {
+  const endpoint =
+    typeof import.meta !== "undefined" ? import.meta.env?.VITE_FORECAST_API_URL || "" : "";
+
+  if (endpoint.startsWith("http")) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1800);
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.points)) {
+          return { ...data, source: "remote" };
+        }
+      }
+    } catch {
+      // Fall back cleanly to exact local calculation
+    }
+  }
+
+  return {
+    ...computeCashFlowForecast(payload),
+    source: "local-exact",
+  };
+};
